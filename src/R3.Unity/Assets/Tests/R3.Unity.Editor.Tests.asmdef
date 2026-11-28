@@ -1,0 +1,20 @@
+{
+    "name": "R3.Unity.Editor.Tests",
+    "references": [
+        "R3.Unity",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "R3.dll",
+        "nunit.framework.dll"
+    ],
+    "defineConstraints": [
+        "UNITY_6000_6_OR_NEWER",
+        "UNITY_INCLUDE_TESTS"
+    ]
+}

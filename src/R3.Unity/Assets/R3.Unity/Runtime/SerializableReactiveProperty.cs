@@ -4,6 +4,8 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 
 #if UNITY_EDITOR
+using System.Collections;
+using System.Linq;
 using UnityEditor;
 #endif
 
@@ -64,12 +66,12 @@ namespace R3
             if (EditorGUI.EndChangeCheck())
             {
                 var paths = property.propertyPath.Split('.'); // X.Y.Z...
-                var attachedComponent = property.serializedObject.targetObject;
+                var SerializedTarget = property.serializedObject;
+                SerializedTarget.ApplyModifiedProperties(); // deserialize to field
 
-                var targetProp = GetValueRecursive(attachedComponent, 0, paths);
+                var targetProp = GetValueRecursive(SerializedTarget.targetObject, 0, paths, SerializedTarget);
                 if (targetProp == null) return;
 
-                property.serializedObject.ApplyModifiedProperties(); // deserialize to field
                 var methodInfo = targetProp.GetType().GetMethod("ForceNotify", BindingFlags.IgnoreCase | BindingFlags.InvokeMethod | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
                 if (methodInfo != null)
                 {
@@ -92,7 +94,7 @@ namespace R3
             }
         }
 
-        object GetValueRecursive(object obj, int index, string[] paths)
+        private static object GetValueRecursive(object obj, int index, string[] paths, SerializedObject serializedObject)
         {
             var path = paths[index];
 
@@ -118,11 +120,23 @@ namespace R3
                 {
                     path = paths[++index];
                     var m = Regex.Match(path, @"(.+)\[([0-9]+)*\]");
-                    var arrayIndex = int.Parse(m.Groups[2].Value);
-                    var arrayValue = (obj as System.Collections.IList)[arrayIndex];
+                    int arrayIndex = int.Parse(m.Groups[2].Value);
+                    object arrayValue;
+#if UNITY_6000_6_OR_NEWER
+                    if (obj is IDictionary dictionary)
+                    {
+                        using var DictionaryProperty = serializedObject.FindProperty(string.Join(".", paths, 0, index - 1));
+                        arrayValue = GetDictionaryMember(dictionary, DictionaryProperty, arrayIndex, paths[++index]);
+                        if (arrayValue == null) return null;
+                    }
+                    else
+#endif
+                    {
+                        arrayValue = ((IList)obj)[arrayIndex];
+                    }
                     if (index < paths.Length - 1)
                     {
-                        return GetValueRecursive(arrayValue, ++index, paths);
+                        return GetValueRecursive(arrayValue, ++index, paths, serializedObject);
                     }
                     else
                     {
@@ -143,11 +157,33 @@ namespace R3
             var v = fldInfo.GetValue(obj);
             if (index < paths.Length - 1)
             {
-                return GetValueRecursive(v, ++index, paths);
+                return GetValueRecursive(v, ++index, paths, serializedObject);
             }
 
             return v;
         }
+
+#if UNITY_6000_6_OR_NEWER
+        private static object GetDictionaryMember(IDictionary dictionary, SerializedProperty property, int serializedIndex, string member)
+        {
+            // Unity interleaves ignored rows with entries from the live dictionary in enumeration order
+            var IgnoredRows = property.GetDictionaryIgnoredEntries();
+            int liveIndex = serializedIndex;
+            foreach (int ignoredIndex in IgnoredRows.duplicateEntryIndices.Concat(IgnoredRows.nullKeyEntryIndices))
+            {
+                if (ignoredIndex == serializedIndex) return null;
+                if (ignoredIndex < serializedIndex) liveIndex--;
+            }
+
+            var Members = member switch
+            {
+                "key" => dictionary.Keys,
+                "value" => dictionary.Values,
+                _ => throw new InvalidOperationException($"Unknown dictionary member '{member}' at {property.propertyPath}")
+            };
+            return Members.Cast<object>().ElementAt(liveIndex);
+        }
+#endif
     }
 
 #endif
