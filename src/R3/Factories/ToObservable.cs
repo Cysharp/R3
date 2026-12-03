@@ -172,12 +172,31 @@ internal sealed class EnumerableToObservable<T>(IEnumerable<T> source, Cancellat
         {
             if (cancellationToken.IsCancellationRequested)
             {
-                observer.OnCompleted();
+                if (!observer.IsDisposed)
+                {
+                    observer.OnCompleted();
+                }
                 return Disposable.Empty;
             }
+
+            if (observer.IsDisposed)
+            {
+                return Disposable.Empty;
+            }
+
             observer.OnNext(message);
+
+            // Take / similar operators dispose during OnNext; stop before the next MoveNext.
+            if (observer.IsDisposed)
+            {
+                return Disposable.Empty;
+            }
         }
-        observer.OnCompleted();
+
+        if (!observer.IsDisposed)
+        {
+            observer.OnCompleted();
+        }
         return Disposable.Empty;
     }
 }

@@ -166,6 +166,41 @@ public class ToObservableTest
     }
 
     [Fact]
+    public void EnumerableToObservableStopsEnumeratingWhenSubscriptionIsDisposed()
+    {
+        var enumerated = 0;
+        IEnumerable<int> Numbers(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                enumerated++;
+                yield return i;
+            }
+        }
+
+        using var list = Numbers(1_000_000).ToObservable().Take(2).ToLiveList();
+
+        list.AssertEqual([0, 1]);
+        list.AssertIsCompleted();
+        enumerated.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task EnumerableToObservableTakeOnInfiniteSequenceCompletes()
+    {
+        IEnumerable<int> Infinite()
+        {
+            for (var i = 0; ; i++) yield return i;
+        }
+
+        // SubscribeCore is synchronous, so run it off the test thread or a hang never reaches WhenAny.
+        var task = Task.Run(() => Infinite().ToObservable().Take(2).ToArrayAsync());
+        var winner = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2)));
+        winner.ShouldBe(task, "Take(2) should complete without enumerating the infinite source");
+        (await task).ShouldBe(new[] { 0, 1 });
+    }
+
+    [Fact]
     public void TaskToObservable2()
     {
         var tcs = new TaskCompletionSource();

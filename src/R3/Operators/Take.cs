@@ -59,6 +59,11 @@ internal sealed class Take<T>(Observable<T> source, int count) : Observable<T>
                 if (remaining == 0)
                 {
                     observer.OnCompleted();
+                    // Unsubscribe immediately so a synchronous source (ToObservable, Range, ...)
+                    // can observe IsDisposed before the next MoveNext. SourceSubscription is only
+                    // assigned after SubscribeCore returns, so disposal of the outer subscription
+                    // cannot stop a source that is still running inside SubscribeCore.
+                    Dispose();
                 }
             }
         }
