@@ -497,6 +497,40 @@ public class SelectAwaitTest
     }
 
     [Fact]
+    public async Task SequentialParallelLimitFreesSlotWhenSelectorFails()
+    {
+        SynchronizationContext.SetSynchronizationContext(null);
+
+        var subject = new Subject<int>();
+        var errors = new List<Exception>();
+
+        using var liveList = subject
+            .SelectAwait(async (x, ct) =>
+            {
+                await Task.Yield();
+                if (x == 1) throw new InvalidOperationException("boom");
+                return x;
+            }, AwaitOperation.SequentialParallel, configureAwait: false, cancelOnCompleted: false, maxConcurrent: 1)
+            .Do(onErrorResume: e => errors.Add(e))
+            .ToLiveList();
+
+        subject.OnNext(1);
+        subject.OnNext(2);
+        subject.OnCompleted();
+
+        for (var i = 0; i < 100 && !liveList.IsCompleted; i++)
+        {
+            await Task.Delay(10);
+        }
+
+        errors.Count.ShouldBe(1);
+        errors[0].Message.ShouldBe("boom");
+        liveList.AssertEqual([2]);
+        liveList.AssertIsCompleted();
+        liveList.Result.IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public void ThrottleFirstLast()
     {
         SynchronizationContext.SetSynchronizationContext(null); // xUnit insert fucking SynchronizationContext so ignore it.

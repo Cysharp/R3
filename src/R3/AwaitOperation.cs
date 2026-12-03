@@ -624,19 +624,27 @@ internal abstract class AwaitOperationSequentialParallelConcurrentLimitObserver<
 
     async ValueTask<TTaskValue> OnNextTaskAsync(T value)
     {
-        var task = await OnNextTaskAsyncCore(value, cancellationTokenSource.Token, configureAwait).ConfigureAwait(configureAwait);
-        lock (gate)
+        try
         {
-            runningCount--;
-            if (runningCount < maxConcurrent && queue.Count != 0)
+            return await OnNextTaskAsyncCore(value, cancellationTokenSource.Token, configureAwait).ConfigureAwait(configureAwait);
+        }
+        finally
+        {
+            // Free the slot even when the selector fails or is cancelled, so queued
+            // values can run and OnCompleted can finish. Parallel+maxConcurrent does
+            // the same bookkeeping in a finally.
+            lock (gate)
             {
-                runningCount++;
-                var v2 = queue.Dequeue();
-                var task2 = OnNextTaskAsync(v2);
-                channel.Writer.TryWrite((v2, task2));
+                runningCount--;
+                if (runningCount < maxConcurrent && queue.Count != 0)
+                {
+                    runningCount++;
+                    var v2 = queue.Dequeue();
+                    var task2 = OnNextTaskAsync(v2);
+                    channel.Writer.TryWrite((v2, task2));
+                }
             }
         }
-        return task;
     }
 
     async void RunQueueWorker() // don't(can't) wait so use async void
@@ -663,7 +671,12 @@ internal abstract class AwaitOperationSequentialParallelConcurrentLimitObserver<
                         {
                             return;
                         }
-                        OnErrorResume(ex);
+                        // The source may already have completed, which sets calledOnCompleted
+                        // on this observer. Observer.OnErrorResume would then drop the error.
+                        if (!IsDisposed)
+                        {
+                            OnErrorResumeCore(ex);
+                        }
                     }
                 }
 
