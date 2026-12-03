@@ -124,7 +124,9 @@ internal sealed class SelectMany<TSource, TCollection, TResult>(Observable<TSour
             {
                 if (result.IsFailure)
                 {
-                    parent.OnCompleted(result);
+                    // Publish directly. parent.OnCompleted is ignored once the outer source
+                    // has already completed (calledOnCompleted is already set).
+                    parent.PublishCompleted(result);
                 }
                 else
                 {
@@ -248,7 +250,9 @@ internal sealed class SelectManyIndexed<TSource, TCollection, TResult>(Observabl
             {
                 if (result.IsFailure)
                 {
-                    parent.OnCompleted(result);
+                    // Publish directly. parent.OnCompleted is ignored once the outer source
+                    // has already completed (calledOnCompleted is already set).
+                    parent.PublishCompleted(result);
                 }
                 else
                 {

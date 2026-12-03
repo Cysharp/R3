@@ -141,4 +141,77 @@ public class SelectManyTest
         root.OnCompleted();
         list.AssertIsCompleted();
     }
+
+
+    [Fact]
+    public void InnerFailureAfterSourceCompletedIsPropagated()
+    {
+        var outer = new Subject<int>();
+        var inner = new Subject<int>();
+        using var list = outer.SelectMany(_ => inner).ToLiveList();
+
+        outer.OnNext(1);
+        inner.OnNext(10);
+        outer.OnCompleted();
+
+        list.AssertEqual([10]);
+        list.AssertIsNotCompleted();
+
+        inner.OnCompleted(Result.Failure(new InvalidOperationException("inner failed")));
+
+        list.AssertEqual([10]);
+        list.AssertIsCompleted();
+        list.Result.IsFailure.ShouldBeTrue();
+        list.Result.Exception!.Message.ShouldBe("inner failed");
+    }
+
+    [Fact]
+    public void InnerFailureAfterSourceCompletedDoesNotCompleteSuccessfullyWhenOtherInnersFinish()
+    {
+        var outer = new Subject<int>();
+        var inner1 = new Subject<int>();
+        var inner2 = new Subject<int>();
+        using var list = outer.SelectMany(x => x == 1 ? inner1 : inner2).ToLiveList();
+
+        outer.OnNext(1);
+        outer.OnNext(2);
+        inner1.OnNext(10);
+        outer.OnCompleted();
+
+        list.AssertEqual([10]);
+        list.AssertIsNotCompleted();
+
+        inner1.OnCompleted(Result.Failure(new InvalidOperationException("inner failed")));
+
+        list.AssertIsCompleted();
+        list.Result.IsFailure.ShouldBeTrue();
+        list.Result.Exception!.Message.ShouldBe("inner failed");
+
+        // A later successful completion of the other inner must not overwrite the failure.
+        inner2.OnNext(20);
+        inner2.OnCompleted();
+        list.AssertEqual([10]);
+        list.Result.IsFailure.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void InnerFailureAfterSourceCompletedIsPropagatedWithIndex()
+    {
+        var outer = new Subject<int>();
+        var inner = new Subject<int>();
+        using var list = outer.SelectMany((_, _) => inner).ToLiveList();
+
+        outer.OnNext(1);
+        inner.OnNext(10);
+        outer.OnCompleted();
+        list.AssertIsNotCompleted();
+
+        inner.OnCompleted(Result.Failure(new InvalidOperationException("inner failed")));
+
+        list.AssertEqual([10]);
+        list.AssertIsCompleted();
+        list.Result.IsFailure.ShouldBeTrue();
+        list.Result.Exception!.Message.ShouldBe("inner failed");
+    }
+
 }
