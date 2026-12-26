@@ -204,19 +204,32 @@ internal abstract class AwaitOperationSwitchObserver<T> : Observer<T>
     protected override sealed void OnNextCore(T value)
     {
         CancellationToken token = cancellationTokenSource.Token;
+        CancellationTokenSource? previousCancellationTokenSource = null;
         lock (gate)
         {
             if (running)
             {
                 if (IsDisposed) return;
-                cancellationTokenSource.Cancel();
+                previousCancellationTokenSource = cancellationTokenSource;
                 cancellationTokenSource = new CancellationTokenSource();
                 token = cancellationTokenSource.Token;
             }
             running = true;
         }
 
-        StartAsync(value, token);
+        // Install the new source before invoking cancellation callbacks. A callback can
+        // synchronously re-enter OnNextCore and install a still newer source.
+        try
+        {
+            previousCancellationTokenSource?.Cancel();
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                StartAsync(value, token);
+            }
+        }
     }
 
     protected override sealed void OnCompletedCore(Result result)
@@ -273,7 +286,7 @@ internal abstract class AwaitOperationSwitchObserver<T> : Observer<T>
         {
             lock (gate)
             {
-                if (!token.IsCancellationRequested)
+                if (!token.IsCancellationRequested && token == cancellationTokenSource.Token)
                 {
                     running = false;
                     if (completed)
